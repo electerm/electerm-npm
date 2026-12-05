@@ -127,7 +127,7 @@ Electerm 是开源的 terminal / ssh / sftp / telnet / serialport / RDP / VNC / 
 相关链接 / 项目：
 
 - [官网 / 下载](https://electerm.org) · [Releases](https://github.com/electerm/electerm/releases) · [视频教程](https://electerm.org/videos)
-- [主题](https://theme.electerm.org) · [Docker](https://github.com/electerm/electerm-web-docker) · [在线演示](https://demo.electerm.org)
+- [文档](https://docs.electerm.org) · [主题](https://theme.electerm.org) · [Docker](https://github.com/electerm/electerm-web-docker) · [在线演示](https://demo.electerm.org)
 - [Android](https://github.com/electerm/electerm-android) · [HarmonyOS](https://github.com/electerm/electerm-harmony) · [网页版](https://github.com/electerm/electerm-web)
 - [electerm online](https://cloud.electerm.org) · [electerm AI](https://ai.electerm.org)
 - [Apple App Store](https://apps.apple.com/us/app/electerm/id6792971552) · [华为应用市场](https://appgallery.huawei.com/app/detail?id=org.electerm.electerm) · [Microsoft Store](https://www.microsoft.com/store/apps/9NCN7272GTFF) · [Snap Store](https://snapcraft.io/electerm)
