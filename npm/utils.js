@@ -181,7 +181,7 @@ function extractTarGz (filepath, dest, strip = 0) {
  * @param {string} options.displayName - Display name for progress output
  * @returns {Promise<{filepath: string, extracted: boolean}>}
  */
-async function download (url, dest, { extract: doExtract = true, displayName } = {}) {
+async function download (url, dest, { extract: doExtract = true, displayName, proxy: doProxy = true } = {}) {
   // Ensure dest directory exists
   if (!fs.existsSync(dest)) {
     fs.mkdirSync(dest, { recursive: true })
@@ -192,11 +192,12 @@ async function download (url, dest, { extract: doExtract = true, displayName } =
   const filename = urlParts[urlParts.length - 1].split('?')[0] || 'download'
   const filepath = path.join(dest, filename)
 
-  // Apply proxy if configured
-  const downloadUrl = applyProxy(url)
+  // Mirror candidates are already final URLs, so they pass proxy: false to
+  // avoid wrapping a mirror URL (e.g. gh-proxy) a second time.
+  const downloadUrl = doProxy ? applyProxy(url) : url
 
   const label = displayName || filename
-  const proxyInfo = GITHUB_PROXY ? ' [via proxy]' : ''
+  const proxyInfo = (doProxy && GITHUB_PROXY) ? ' [via proxy]' : ''
 
   console.log('')
   console.log(`  Downloading: ${label}${proxyInfo}`)

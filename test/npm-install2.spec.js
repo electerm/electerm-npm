@@ -459,7 +459,8 @@ test('node launcher: correct path navigation', () => {
 })
 
 test('node launcher: checks for electerm binary existence', () => {
-  const expectedBinaryPath = path.join(_packageRoot, 'electerm', 'electerm')
+  const exeName = plat === 'win32' ? 'electerm.exe' : 'electerm'
+  const expectedBinaryPath = path.join(_packageRoot, 'electerm', exeName)
   expect(expectedBinaryPath).toBe(getElectermExePath())
 })
 

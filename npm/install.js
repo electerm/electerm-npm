@@ -13,7 +13,8 @@ const { resolve, join } = require('path')
 const { execSync, rm, mv } = require('shelljs')
 const { execFile } = require('child_process')
 const fs = require('fs')
-const { phin, download, extractTarGz, GITHUB_PROXY, applyProxy } = require('./utils')
+const { phin, extractTarGz, GITHUB_PROXY } = require('./utils')
+const { downloadFromMirrors } = require('./mirrors')
 
 const plat = os.platform()
 const arch = os.arch()
@@ -298,10 +299,7 @@ async function runLinux (folderName, filePattern) {
   rm('-rf', tmpDir)
   fs.mkdirSync(tmpDir, { recursive: true })
 
-  const proxyUrl = applyProxy(releaseInfo.browser_download_url)
-  console.log(`  URL: ${proxyUrl}`)
-
-  const { filepath } = await download(releaseInfo.browser_download_url, tmpDir, { extract: false, displayName: releaseInfo.name })
+  const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
 
   // Extract to tmpDir (keeps top-level folder name)
   await extractTarGz(filepath, tmpDir)
@@ -362,10 +360,7 @@ async function runWin (archName) {
   rm('-rf', tmpDir)
   fs.mkdirSync(tmpDir, { recursive: true })
 
-  const proxyUrl = applyProxy(releaseInfo.browser_download_url)
-  console.log(`  URL: ${proxyUrl}`)
-
-  const { filepath } = await download(releaseInfo.browser_download_url, tmpDir, { extract: false, displayName: releaseInfo.name })
+  const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
 
   console.log(`  Installing to: ${extractDir}`)
   await extractTarGz(filepath, extractDir, 1)
@@ -402,10 +397,7 @@ async function runWin7 () {
   rm('-rf', tmpDir)
   fs.mkdirSync(tmpDir, { recursive: true })
 
-  const proxyUrl = applyProxy(releaseInfo.browser_download_url)
-  console.log(`  URL: ${proxyUrl}`)
-
-  const { filepath } = await download(releaseInfo.browser_download_url, tmpDir, { extract: false, displayName: releaseInfo.name })
+  const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
 
   console.log(`  Installing to: ${extractDir}`)
   await extractTarGz(filepath, extractDir, 1)
@@ -517,10 +509,7 @@ async function runMac (archName) {
   }
 
   const safeName = sanitizeFilename(releaseInfo.name)
-  const proxyUrl = applyProxy(releaseInfo.browser_download_url)
-  console.log(`  URL: ${proxyUrl}`)
-
-  await download(releaseInfo.browser_download_url, packageRoot, { extract: false, displayName: releaseInfo.name })
+  await downloadFromMirrors(releaseInfo, packageRoot)
 
   const dmgPath = join(packageRoot, safeName)
   showFinalMessage()
@@ -557,10 +546,7 @@ async function runMac10 () {
   }
 
   const safeName = sanitizeFilename(releaseInfo.name)
-  const proxyUrl = applyProxy(releaseInfo.browser_download_url)
-  console.log(`  URL: ${proxyUrl}`)
-
-  await download(releaseInfo.browser_download_url, packageRoot, { extract: false, displayName: releaseInfo.name })
+  await downloadFromMirrors(releaseInfo, packageRoot)
 
   const dmgPath = join(packageRoot, safeName)
   showFinalMessage()

@@ -198,3 +198,56 @@ describe('getDownloadTarget: darwin', () => {
     })
   }
 })
+
+// Coverage guarantee: every installable desktop asset published in a release
+// (Linux/Windows .tar.gz, macOS .dmg — not deb/rpm/AppImage/snap/appx/installer
+// .exe/blockmap/loose/portable/APK) must be reachable by exactly one target the
+// resolver can produce, and no target may point at an asset that is not
+// published. This is the inverse of the per-target checks above: it catches a
+// newly published arch that the resolver silently fails to cover.
+describe('coverage: all installable desktop assets are covered', () => {
+  const installable = releaseFiles.filter(n =>
+    !n.includes('android') &&
+    !n.endsWith('.blockmap') &&
+    (
+      /^electerm-[\d.]+-linux-.*\.tar\.gz$/.test(n) ||
+      /^electerm-[\d.]+-mac.*\.dmg$/.test(n) ||
+      (/^electerm-[\d.]+-win.*\.tar\.gz$/.test(n) && !n.includes('loose') && !n.includes('portable'))
+    )
+  )
+
+  // Every filePattern the resolver can emit across the full platform/arch matrix.
+  const produced = new Set()
+  for (const arch of ['x64', 'ia32', 'arm64']) {
+    produced.add(getDownloadTarget('win32', arch, {}).filePattern)
+    produced.add(getDownloadTarget('win32', arch, { win7: true }).filePattern)
+    produced.add(getDownloadTarget('darwin', arch, {}).filePattern)
+    produced.add(getDownloadTarget('darwin', arch, { mac10: true }).filePattern)
+  }
+  for (const arch of Object.keys(LINUX_TARGETS)) {
+    for (const legacy of [false, true]) {
+      const t = getDownloadTarget('linux', arch, { legacy, endianness: 'LE' })
+      if (t.filePattern) produced.add(t.filePattern)
+    }
+  }
+
+  it('finds installable desktop assets in the fixture', () => {
+    assert.ok(installable.length >= 16)
+  })
+
+  for (const name of installable) {
+    it(`${name} is covered by exactly one target`, () => {
+      const matches = [...produced].filter(p => name.endsWith(p))
+      assert.equal(matches.length, 1, `${name} matched ${JSON.stringify(matches)}`)
+    })
+  }
+
+  it('has no dead target (every produced pattern matches a published asset)', () => {
+    for (const p of produced) {
+      assert.ok(
+        installable.some(n => n.endsWith(p)),
+        `target pattern ${p} matches no installable asset`
+      )
+    }
+  })
+})
