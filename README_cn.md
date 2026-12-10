@@ -36,15 +36,35 @@ npm i -g electerm
 node "$(npm root -g)/electerm/npm/install.js"
 ```
 
-### 使用 GitHub 代理（可选）
+### 下载镜像（自动选择最快）
 
-如果 `github.com` 访问缓慢或被屏蔽，可在安装前设置 `GITHUB_PROXY`：
+二进制包会发布到多个镜像 —— GitHub、R2（`r2.electerm.org`）、gh-proxy（`mirror.electerm.org`）、SourceForge 和 AtomGit（国内）。安装器默认并行探测所有镜像（各发一个小的 range 请求），从最快且可用的镜像下载，若下载失败则自动切换到下一个。
+
+可用环境变量调整：
+
+| 变量 | 作用 |
+| --- | --- |
+| `ELECTERM_MIRROR` | `auto`（默认：探测并选最快）、`off`（仅 GitHub），或强制指定：`github`、`r2`、`gh-proxy`、`sourceforge`、`atomgit` |
+| `ELECTERM_MIRROR_SAMPLE_KB` | 每个镜像的探测采样大小（KB，默认 512） |
+| `ELECTERM_MIRROR_TIMEOUT` | 单个镜像探测超时（毫秒，默认 8000） |
+| `GITHUB_PROXY` | 显式 GitHub 代理：优先使用代理后的 GitHub 地址并跳过探测。只有 `github.com` 的 URL 会走代理。 |
 
 ```bash
+# 强制指定镜像
+ELECTERM_MIRROR=atomgit npm i -g electerm
+
+# 跳过测速，直接从 GitHub 下载
+ELECTERM_MIRROR=off npm i -g electerm
+
+# 使用自己的 GitHub 代理
 GITHUB_PROXY=https://your-proxy.example npm i -g electerm
 ```
 
-只有 `github.com` 的 URL 会走代理。
+不安装、只查看本机各镜像的测速排名：
+
+```bash
+node "$(npm root -g)/electerm/npm/mirrors.js"
+```
 
 ## 使用
 
@@ -102,7 +122,7 @@ macOS 上卸载 npm 包不会删除 `/Applications/electerm.app`，如需删除�
 
 1. `postinstall` 从 `https://electerm.org/version.html` 读取最新版本，从 `https://electerm.org/data/electerm-github-release.json` 读取发行版资源列表。
 2. 根据 `os.platform()` / `os.arch()`（外加 win7 / mac10 / linux-legacy 识别）确定要下载的资源。
-3. 下载并解压到 `<package>/electerm/`（Linux/Windows），macOS 则把 `.app` 安装到 `/Applications`。
+3. 探测各镜像并选用最快的，下载并解压到 `<package>/electerm/`（Linux/Windows），macOS 则把 `.app` 安装到 `/Applications`。
 4. `electerm` 可执行脚本（`npm/electerm`）负责找到并启动该二进制文件。
 
 发布由 electerm 发行版自动触发（[`npm.yml`](https://github.com/electerm/electerm-npm/blob/master/.github/workflows/npm.yml)），详见 [CONTRIBUTING.md](https://github.com/electerm/electerm-npm/blob/master/CONTRIBUTING.md)。

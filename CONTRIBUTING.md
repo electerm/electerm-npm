@@ -11,8 +11,10 @@ it. The application source lives in
 | --- | --- |
 | `npm/electerm` | CLI entry point (`bin`), finds and launches the installed binary |
 | `npm/install.js` | `postinstall`: resolves the release asset for the platform/arch and extracts it |
+| `npm/mirrors.js` | mirror URL builders, ranged-GET speed probe, fastest-first selection + download fallback; also a `node npm/mirrors.js` CLI |
 | `npm/utils.js` | HTTP download / tar extraction helpers, GitHub proxy support |
-| `test/npm-install-target.spec.js` | arch → release asset resolution table |
+| `test/npm-install-target.spec.js` | arch → release asset resolution table + full desktop-asset coverage guard |
+| `test/mirrors.spec.js` | mirror URL / ranking / selection / fallback tests (offline; one opt-in network test) |
 | `test/npm-install2.spec.js` | installer, launcher and download helper tests (hits the network) |
 
 `packageRoot` is one level above `npm/`, both here and in the published tarball,
@@ -30,8 +32,12 @@ npm i --ignore-scripts   # --ignore-scripts: postinstall downloads a full binary
 npm run lint
 npm test                 # unit tests, no network
 npm run test-network     # installer tests that hit httpbin.org
+npm run mirror-check     # probe the real mirrors and print the fastest-first ranking
 npm run pack-check       # inspect the tarball npm would publish
 ```
+
+The mirror speed-check is covered offline by injecting the probe and downloader;
+set `ELECTERM_TEST_NETWORK=1` to also run the one live-mirror probe test.
 
 ## Publishing
 

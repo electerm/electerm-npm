@@ -36,15 +36,38 @@ If the download fails (network / proxy), you can retry without reinstalling the 
 node "$(npm root -g)/electerm/npm/install.js"
 ```
 
-### Use a GitHub proxy (optional)
+### Download mirrors (fastest selected automatically)
 
-If `github.com` is slow or blocked, set `GITHUB_PROXY` before installing:
+The binary is published to several mirrors — GitHub, R2 (`r2.electerm.org`),
+gh-proxy (`mirror.electerm.org`), SourceForge and AtomGit (CN). By default the
+installer probes them all in parallel with a small ranged request, downloads
+from the fastest reachable one, and falls back to the next if a download fails.
+
+Tune it with environment variables:
+
+| Variable | Effect |
+| --- | --- |
+| `ELECTERM_MIRROR` | `auto` (default: probe & pick fastest), `off` (GitHub only), or force one: `github`, `r2`, `gh-proxy`, `sourceforge`, `atomgit` |
+| `ELECTERM_MIRROR_SAMPLE_KB` | probe sample size per mirror in KB (default 512) |
+| `ELECTERM_MIRROR_TIMEOUT` | per-mirror probe timeout in ms (default 8000) |
+| `GITHUB_PROXY` | explicit GitHub proxy: forces the proxied GitHub URL first and skips probing. Only `github.com` URLs are proxied. |
 
 ```bash
+# force a specific mirror
+ELECTERM_MIRROR=atomgit npm i -g electerm
+
+# skip the speed-check, download straight from GitHub
+ELECTERM_MIRROR=off npm i -g electerm
+
+# use your own GitHub proxy
 GITHUB_PROXY=https://your-proxy.example npm i -g electerm
 ```
 
-Only `github.com` URLs are proxied.
+Check the mirror ranking for your machine without installing:
+
+```bash
+node "$(npm root -g)/electerm/npm/mirrors.js"
+```
 
 ## Usage
 
@@ -102,7 +125,7 @@ Notes:
 
 1. `postinstall` reads the latest version from `https://electerm.org/version.html` and the release asset list from `https://electerm.org/data/electerm-github-release.json`.
 2. It resolves the asset for `os.platform()` / `os.arch()` (plus win7 / mac10 / linux-legacy detection).
-3. It downloads and extracts it to `<package>/electerm/` (Linux/Windows) or installs the `.app` to `/Applications` (macOS).
+3. It probes the mirrors, picks the fastest, then downloads and extracts it to `<package>/electerm/` (Linux/Windows) or installs the `.app` to `/Applications` (macOS).
 4. The `electerm` bin script (`npm/electerm`) finds and launches that binary.
 
 Publishing is driven by the electerm release itself via [`npm.yml`](https://github.com/electerm/electerm-npm/blob/master/.github/workflows/npm.yml) — see [CONTRIBUTING.md](https://github.com/electerm/electerm-npm/blob/master/CONTRIBUTING.md).
