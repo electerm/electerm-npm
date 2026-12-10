@@ -40,13 +40,14 @@ node "$(npm root -g)/electerm/npm/install.js"
 
 二进制包会发布到多个镜像 —— GitHub、R2（`r2.electerm.org`）、gh-proxy（`mirror.electerm.org`）和 AtomGit（国内）。安装器默认并行探测所有镜像（各发一个小的 range 请求），从最快且可用的镜像下载，若下载失败、长时间卡住、或下到的文件不是发布的 release 资产，则自动切换到下一个。
 
-每次下载都会校验 SHA-256：期望值取自 electerm.org 为该资产发布的校验和文件
-（`https://electerm.org/sha256/<资产名>.checksum`，与 electerm 更新器使用的
-`sha256sum` 格式一致）。校验和在探测任何镜像之前只取一次，且始终通过 https 从
-electerm.org 获取，绝不从提供文件的那个镜像获取——因此没有任何镜像能同时提供被篡改的
-包和用来判定它的校验和。校验不通过的文件会被删除并换下一个镜像；如果连校验和都取不到，
-则一个字节都不下载。大小和 gzip 头会先查，作为低成本的快速排除，明显的错误页不必先哈希
-150 MB 才被拒。
+每次下载都会校验 SHA-256，期望值取自与"提供文件的那个镜像"对应的校验和来源——与 electerm 更新器的划分一致：
+
+| 镜像 | 校验和来源 |
+| --- | --- |
+| GitHub、R2、gh-proxy、SourceForge | `https://electerm.org/sha256/<资产名>.checksum` —— 一行 `sha256sum` 格式：`<64 位十六进制>  <资产名>` |
+| AtomGit | `https://atomgit.com/electerm/electerm/releases/download/<tag>/checksum.json` —— 资产名到摘要的映射，由同步发行版到 AtomGit 的工作流写入 |
+
+两者都通过 https 获取，且与提供压缩包的 URL 相互独立。每个来源最多读一次，且只在真正要从依赖它的镜像下载时才读。校验不通过的文件会被删除并换下一个镜像；某个镜像的校验和读不到时，直接跳过它、一个字节都不下载——因此 electerm.org 不可达时 AtomGit 这条路仍然可用，反之亦然。大小和 gzip 头会先查，作为低成本的快速排除，明显的错误页不必先哈希 150 MB 才被拒。
 
 如果某个镜像最终用明文 http 返回内容、或跳转到明文 http，安装器会拒绝并换源（https 起步的下载绝不会在明文链路里完成）。SourceForge 需要显式开启
 （`ELECTERM_MIRROR=sourceforge`）：它自己的跳转链就会降级到 http，所以 `auto` 永远不会选它。

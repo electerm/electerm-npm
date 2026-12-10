@@ -44,14 +44,20 @@ them all in parallel with a small ranged request, downloads from the fastest
 reachable one, and falls back to the next if a download fails, stalls, or the file
 it delivers is not the published release asset.
 
-Every download is verified against the SHA-256 electerm.org publishes for that
-exact asset (`https://electerm.org/sha256/<asset-name>.checksum`, the same
-`sha256sum` format the electerm updater uses). The digest is fetched once, before
-any mirror is probed, and always from electerm.org over https — never from the
-mirror serving the bytes, so no mirror can supply both a tampered archive and the
-checksum it is judged against. A file that fails verification is deleted and the
-next mirror is tried; if the checksum cannot be fetched at all, nothing is
-downloaded. Size and the gzip header are checked first as cheap early exits, so an
+Every download is verified against a published SHA-256, taken from the source that
+belongs to the mirror serving the bytes — the same split the electerm updater uses:
+
+| Mirror | Checksum source |
+| --- | --- |
+| GitHub, R2, gh-proxy, SourceForge | `https://electerm.org/sha256/<asset-name>.checksum` — one `sha256sum`-format line, `<64 hex>  <asset-name>` |
+| AtomGit | `https://atomgit.com/electerm/electerm/releases/download/<tag>/checksum.json` — a map of asset name to digest, written by the workflow that syncs the release to AtomGit |
+
+Both are fetched over https and are separate from the URL that serves the archive.
+Each source is read at most once, and only when a mirror that needs it is about to
+be downloaded from. A file that fails verification is deleted and the next mirror
+is tried; a mirror whose checksum cannot be read is skipped without downloading
+anything, so an unreachable electerm.org still leaves the AtomGit path working and
+vice versa. Size and the gzip header are checked first as cheap early exits, so an
 obvious error page is rejected without hashing 150 MB.
 
 A mirror that unexpectedly serves the body — or redirects — over plain http is

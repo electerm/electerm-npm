@@ -44,15 +44,26 @@ wins depends on the machine), and a real checksum fetch for a published asset.
 
 ### Where the checksums come from
 
-`https://electerm.org/sha256/<asset-name>.checksum` holds one `sha256sum`-format
-line (`<64 hex>  <asset-name>`). electerm.org's `bin/fetch-release-info.js` writes
-those files from the GitHub release assets' `digest` field in the same run that
-writes `data/electerm-github-release.json`, and fails the build if an asset of the
-current release has no digest — so an asset listed in the release info always has
-its checksum published next to it. The electerm updater
-([electerm/electerm-updater](https://github.com/electerm/electerm-updater),
-`src/release.js`) reads the same sidecars; keep the format and the strictness in
-sync with it.
+The expected digest belongs to the mirror serving the bytes, the same split the
+electerm updater ([electerm/electerm-updater](https://github.com/electerm/electerm-updater),
+`src/release.js`) uses; keep the formats and the strictness in sync with it.
+
+- **GitHub / R2 / gh-proxy / SourceForge** —
+  `https://electerm.org/sha256/<asset-name>.checksum`, one `sha256sum`-format line
+  (`<64 hex>  <asset-name>`). electerm.org's `bin/fetch-release-info.js` writes those
+  files from the GitHub release assets' `digest` field in the same run that writes
+  `data/electerm-github-release.json`, and fails the build if an asset of the current
+  release has no digest — so an asset listed in the release info always has its
+  checksum published next to it.
+- **AtomGit** —
+  `https://atomgit.com/electerm/electerm/releases/download/<tag>/checksum.json`, a
+  JSON map of asset name to hex digest. electerm's `sync-atomgit-release.yml` hashes
+  the assets it uploads and publishes the manifest alongside them (assets over 1 MiB,
+  which covers every desktop archive).
+
+`fetchChecksum(asset, { mirror })` picks the source; `downloadFromMirrors` reads each
+source at most once and only for the mirrors that depend on it, so an unreachable
+electerm.org rules out the sidecar mirrors but not AtomGit, and vice versa.
 
 The tests use `node:test`, so they need Node 18+ to run. The installer's own code
 avoids Node 18-only syntax, but its `tar@7` dependency declares `engines: >=18`, so

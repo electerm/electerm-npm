@@ -6,8 +6,9 @@
  * URLs for a resolved asset, probes each one with a small ranged GET to measure
  * real throughput, and returns them fastest-first so the installer downloads
  * from the quickest reachable source and falls back to the next on failure.
- * Every download is checked against the SHA-256 electerm.org publishes for that
- * asset before it reaches the extractor.
+ * Every download is checked against a published SHA-256 before it reaches the
+ * extractor: electerm.org's per-asset sidecar, or AtomGit's own checksum.json
+ * when the bytes come from AtomGit.
  *
  * Env controls:
  *   ELECTERM_MIRROR        auto (default) | off | github | r2 | gh-proxy |
@@ -323,11 +324,52 @@ function parseChecksum (text, name) {
 }
 
 /**
- * Fetch the published SHA-256 of a release asset. Comes from electerm.org over
- * https, never from the mirror that serves the bytes: a mirror that tampers with
- * the archive cannot also supply the digest it is checked against.
- * @param {{name: string}} asset - Release asset
+ * Parse AtomGit's `checksum.json` release asset: a map of asset name to hex
+ * digest, written by the electerm workflow that syncs the release to AtomGit.
+ * @param {string} text - JSON body
+ * @param {string} name - Release asset name to look up
+ * @returns {string} Lowercase hex digest
+ */
+function parseChecksumJson (text, name) {
+  let map
+  try {
+    map = JSON.parse(text)
+  } catch (err) {
+    throw new Error(`Missing SHA-256 checksum for ${name}`)
+  }
+  // own property only: an inherited key like "toString" is not a published digest
+  const digest = map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, name)
+    ? map[name]
+    : undefined
+  if (typeof digest !== 'string' || !SHA256_HEX.test(digest)) {
+    throw new Error(`Missing SHA-256 checksum for ${name}`)
+  }
+  return digest.toLowerCase()
+}
+
+/**
+ * URL of AtomGit's own checksum manifest for the release this asset belongs to.
+ * @param {{browser_download_url: string}} asset - Release asset
+ * @returns {string} checksum.json URL on atomgit.com
+ */
+function atomgitChecksumUrl (asset) {
+  const parts = String((asset && asset.browser_download_url) || '').split('/')
+  const tag = parts[parts.length - 2]
+  // remote input that becomes a URL path segment
+  if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
+    throw new Error(`Refusing to fetch a checksum for an invalid release tag: "${tag}"`)
+  }
+  return `https://atomgit.com/electerm/electerm/releases/download/${tag}/checksum.json`
+}
+
+/**
+ * Fetch the published SHA-256 of a release asset, from the source that belongs
+ * to the mirror serving it: AtomGit publishes its own `checksum.json`, every
+ * other mirror is checked against electerm.org's per-asset sidecar. Both are
+ * https, and neither is the URL that serves the archive itself.
+ * @param {{name: string, browser_download_url: string}} asset - Release asset
  * @param {object} opts - Options
+ * @param {string} opts.mirror - Mirror key the bytes will come from
  * @param {function} opts.httpGetFn - Injectable metadata fetcher
  * @returns {Promise<string>} Lowercase hex digest
  */
@@ -337,14 +379,16 @@ async function fetchChecksum (asset, opts = {}) {
   if (!/^[\w.-]+$/.test(name)) {
     throw new Error(`Refusing to fetch a checksum for an unsafe asset name: "${name}"`)
   }
+  const atomgit = opts.mirror === 'atomgit'
+  const url = atomgit ? atomgitChecksumUrl(asset) : `${CHECKSUM_BASE}${name}.checksum`
   const get = opts.httpGetFn || httpGet
   let body
   try {
-    body = await get(`${CHECKSUM_BASE}${name}.checksum`, 15000)
+    body = await get(url, 15000)
   } catch (err) {
     throw new Error(`Could not fetch the SHA-256 checksum for ${name}: ${err.message}`)
   }
-  return parseChecksum(body, name)
+  return atomgit ? parseChecksumJson(body, name) : parseChecksum(body, name)
 }
 
 /**
@@ -566,25 +610,36 @@ async function selectDownloadOrder (asset, opts = {}) {
 
 /**
  * Download an asset from the fastest reachable mirror, falling back to the
- * next candidate when a download fails or delivers a file that does not match
- * the release asset (SHA-256, size, gzip magic). Returns the download result
- * plus the mirror used.
+ * next candidate when a download fails, its checksum source cannot be read, or
+ * it delivers a file that does not match the release asset (SHA-256, size, gzip
+ * magic). Returns the download result plus the mirror used.
  */
 async function downloadFromMirrors (asset, dest, opts = {}) {
   const log = opts.log || console.log
   const doDownload = opts.downloadFn || download
   const doVerify = opts.verifyFn || verifyDownload
   const doChecksum = opts.checksumFn || fetchChecksum
-  // Fetched once, before any mirror is probed: it comes from electerm.org, so a
-  // mirror that fails verification cannot supply its own replacement digest.
-  const sha256 = await doChecksum(asset, opts)
   const ordered = await selectDownloadOrder(asset, { ...opts, log })
   // Verify against the size selectDownloadOrder reports: normally the release
   // metadata, or the size every mirror agreed on when that metadata is stale.
-  const expectedAsset = { ...asset, size: ordered.expectedSize || asset.size, sha256 }
+  const expectedSize = ordered.expectedSize || asset.size
+  // One fetch per checksum source: AtomGit publishes its own manifest, the other
+  // mirrors share electerm.org's per-asset sidecar.
+  const digests = new Map()
+  const digestFor = async (candidate) => {
+    const source = candidate.key === 'atomgit' ? 'atomgit' : 'electerm.org'
+    if (!digests.has(source)) {
+      digests.set(source, await doChecksum(asset, { ...opts, mirror: candidate.key }))
+    }
+    return digests.get(source)
+  }
   let lastErr
   for (const [i, candidate] of ordered.entries()) {
     try {
+      // Before this mirror is downloaded from: no digest, no download. A source
+      // that cannot be read only rules out the mirrors that depend on it.
+      const sha256 = await digestFor(candidate)
+      const expectedAsset = { ...asset, size: expectedSize, sha256 }
       log(`  Using mirror: ${candidate.label}`)
       log(`  URL: ${candidate.url}`)
       if (candidate.allowPlaintext) {
@@ -675,6 +730,8 @@ module.exports = {
   scoreResult,
   rankMirrors,
   parseChecksum,
+  parseChecksumJson,
+  atomgitChecksumUrl,
   fetchChecksum,
   verifyDownload,
   selectDownloadOrder,

@@ -23,6 +23,8 @@ const {
   scoreResult,
   rankMirrors,
   parseChecksum,
+  parseChecksumJson,
+  atomgitChecksumUrl,
   fetchChecksum,
   verifyDownload,
   selectDownloadOrder,
@@ -380,6 +382,92 @@ describe('fetchChecksum', () => {
     }
     assert.equal(calls, 0)
   })
+
+  it("fetches AtomGit's own checksum.json for the atomgit mirror", async () => {
+    const seen = []
+    const httpGetFn = async (url) => { seen.push(url); return JSON.stringify({ [name]: hex }) }
+    const digest = await fetchChecksum({ ...asset, name }, { mirror: 'atomgit', httpGetFn })
+    assert.equal(digest, hex)
+    assert.deepEqual(seen, ['https://atomgit.com/electerm/electerm/releases/download/v6.3.6/checksum.json'])
+  })
+
+  it('uses the electerm.org sidecar for every other mirror', async () => {
+    for (const mirror of ['github', 'r2', 'gh-proxy', 'sourceforge', undefined]) {
+      const seen = []
+      const httpGetFn = async (url) => { seen.push(url); return `${hex}  ${name}` }
+      assert.equal(await fetchChecksum({ name }, { mirror, httpGetFn }), hex)
+      assert.deepEqual(seen, [`https://electerm.org/sha256/${name}.checksum`])
+    }
+  })
+
+  it('reads the AtomGit manifest from a real HTTP server', async () => {
+    await withServer((req, res) => {
+      if (req.url !== '/electerm/electerm/releases/download/v6.3.6/checksum.json') {
+        res.writeHead(404)
+        return res.end('nope')
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ [name]: hex }))
+    }, async (port) => {
+      const httpGetFn = (url, timeout) => httpGet(url.replace('https://atomgit.com', `http://127.0.0.1:${port}`), timeout)
+      assert.equal(await fetchChecksum(asset, { mirror: 'atomgit', httpGetFn }), hex)
+    })
+  })
+})
+
+describe('parseChecksumJson (AtomGit manifest)', () => {
+  const name = 'electerm-6.3.6-linux-x64.tar.gz'
+  const hex = 'b'.repeat(64)
+
+  it('reads the digest published for the asset', () => {
+    const map = { 'electerm-6.3.6-win-x64.tar.gz': 'c'.repeat(64), [name]: hex }
+    assert.equal(parseChecksumJson(JSON.stringify(map), name), hex)
+  })
+
+  it('lowercases an uppercase digest', () => {
+    assert.equal(parseChecksumJson(JSON.stringify({ [name]: hex.toUpperCase() }), name), hex)
+  })
+
+  it('rejects a manifest that does not list this asset', () => {
+    assert.throws(() => parseChecksumJson(JSON.stringify({ other: hex }), name), /Missing SHA-256/)
+  })
+
+  it('does not treat an inherited property as a published digest', () => {
+    for (const key of ['toString', 'constructor', '__proto__']) {
+      assert.throws(() => parseChecksumJson('{}', key), /Missing SHA-256/)
+    }
+  })
+
+  it('rejects a malformed manifest or digest', () => {
+    const bodies = [
+      '', 'not json', 'null', '[]', '5',
+      JSON.stringify({ [name]: 'zz'.repeat(32) }),
+      JSON.stringify({ [name]: 'a'.repeat(63) }),
+      JSON.stringify({ [name]: 42 }),
+      JSON.stringify({ [name]: null }),
+      JSON.stringify({ [name]: `sha256:${hex}` })
+    ]
+    for (const body of bodies) {
+      assert.throws(() => parseChecksumJson(body, name), /Missing SHA-256/, `should reject: ${body}`)
+    }
+  })
+})
+
+describe('atomgitChecksumUrl', () => {
+  it('points at the checksum.json of the same release', () => {
+    assert.equal(
+      atomgitChecksumUrl(asset),
+      'https://atomgit.com/electerm/electerm/releases/download/v6.3.6/checksum.json'
+    )
+  })
+
+  it('refuses a tag that is not a release version', () => {
+    for (const tag of ['../../evil', 'v6.3', 'latest', '', 'v6.3.6/..']) {
+      const a = { ...asset, browser_download_url: `https://github.com/electerm/electerm/releases/download/${tag}/${asset.name}` }
+      assert.throws(() => atomgitChecksumUrl(a), /invalid release tag/, `should refuse tag: ${tag}`)
+    }
+    assert.throws(() => atomgitChecksumUrl({ name: asset.name }), /invalid release tag/)
+  })
 })
 
 describe('selectDownloadOrder', () => {
@@ -736,40 +824,91 @@ describe('downloadFromMirrors', () => {
     }
   })
 
-  it('fetches the checksum once, before probing, and reuses it for every mirror', async () => {
+  it('fetches the checksum of the mirror it downloads from, once per source', async () => {
     const dir = tmpDir()
     try {
       const { asset: a, payload } = goodAsset()
-      const order = []
-      const checksumFn = async () => { order.push('checksum'); return sha256Of(payload) }
-      const probe = async (url) => { order.push('probe'); return probeGithubFast(a.size)(url) }
-      const downloadFn = async () => {
-        order.push('download')
-        return { filepath: writeFile(dir, a.name, payload), extracted: false }
-      }
-      await downloadFromMirrors(a, dir, { env: {}, probe, downloadFn, checksumFn, log: noop })
-      assert.equal(order[0], 'checksum')
-      assert.equal(order.filter(x => x === 'checksum').length, 1)
+      const seen = []
+      const checksumFn = async (a, opts) => { seen.push(opts.mirror); return sha256Of(payload) }
+      const downloadFn = async () => ({ filepath: writeFile(dir, a.name, payload), extracted: false })
+      await downloadFromMirrors(a, dir, { env: {}, probe: probeGithubFast(a.size), downloadFn, checksumFn, log: noop })
+      assert.deepEqual(seen, ['github'])
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('downloads nothing when the published checksum is unavailable', async () => {
+  it('shares one sidecar fetch across the mirrors that are not AtomGit', async () => {
+    const dir = tmpDir()
+    try {
+      const { asset: a, payload } = goodAsset()
+      const seen = []
+      const checksumFn = async (a, opts) => { seen.push(opts.mirror); return sha256Of(payload) }
+      const downloadFn = async (url) => {
+        if (url === a.browser_download_url) throw new Error('boom')
+        return { filepath: writeFile(dir, a.name, payload), extracted: false }
+      }
+      const res = await downloadFromMirrors(a, dir, { env: {}, probe: probeGithubFast(a.size), downloadFn, checksumFn, log: noop })
+      assert.equal(res.mirror, 'r2')
+      assert.deepEqual(seen, ['github'], 'the sidecar is not fetched again for r2')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("uses AtomGit's own manifest when the bytes come from AtomGit", async () => {
+    const dir = tmpDir()
+    try {
+      const { asset: a, payload } = goodAsset()
+      const seen = []
+      const checksumFn = async (a, opts) => { seen.push(opts.mirror); return sha256Of(payload) }
+      const downloadFn = async () => ({ filepath: writeFile(dir, a.name, payload), extracted: false })
+      const res = await downloadFromMirrors(a, dir, { env: { ELECTERM_MIRROR: 'atomgit' }, downloadFn, checksumFn, log: noop })
+      assert.equal(res.mirror, 'atomgit')
+      assert.deepEqual(seen, ['atomgit'])
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('falls back to the sidecar mirrors when AtomGit has no checksum', async () => {
+    const dir = tmpDir()
+    try {
+      const { asset: a, payload } = goodAsset()
+      const probeAtomgitFast = async (url) => {
+        const c = buildMirrorUrls(asset, {})
+        if (url === byKey(c, 'atomgit').url) return { ok: true, complete: true, ttfb: 10, ms: 60, bytes: 524288, totalSize: a.size }
+        return probeGithubFast(a.size)(url)
+      }
+      const checksumFn = async (a, opts) => {
+        if (opts.mirror === 'atomgit') throw new Error(`Missing SHA-256 checksum for ${a.name}`)
+        return sha256Of(payload)
+      }
+      let atomgitDownloads = 0
+      const downloadFn = async (url) => {
+        if (url === byKey(buildMirrorUrls(asset, {}), 'atomgit').url) atomgitDownloads++
+        return { filepath: writeFile(dir, a.name, payload), extracted: false }
+      }
+      const res = await downloadFromMirrors(a, dir, { env: {}, probe: probeAtomgitFast, downloadFn, checksumFn, log: noop })
+      assert.equal(res.mirror, 'github')
+      assert.equal(atomgitDownloads, 0, 'no digest, no download from that mirror')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('downloads nothing when no checksum source can be read', async () => {
     const dir = tmpDir()
     try {
       const { asset: a, payload } = goodAsset()
       let downloads = 0
-      let probes = 0
       const downloadFn = async () => { downloads++; return { filepath: writeFile(dir, a.name, payload), extracted: false } }
-      const probe = async () => { probes++; return { ok: true, complete: true, ttfb: 1, ms: 2, bytes: 1024, totalSize: a.size } }
       const checksumFn = async () => { throw new Error('Could not fetch the SHA-256 checksum for x: HTTP 404: Not Found') }
       await assert.rejects(
-        downloadFromMirrors(a, dir, { env: {}, probe, downloadFn, checksumFn, log: noop }),
+        downloadFromMirrors(a, dir, { env: {}, probe: probeGithubFast(a.size), downloadFn, checksumFn, log: noop }),
         /Could not fetch the SHA-256 checksum/
       )
       assert.equal(downloads, 0)
-      assert.equal(probes, 0)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
