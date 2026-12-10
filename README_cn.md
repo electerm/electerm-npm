@@ -38,16 +38,33 @@ node "$(npm root -g)/electerm/npm/install.js"
 
 ### 下载镜像（自动选择最快）
 
-二进制包会发布到多个镜像 —— GitHub、R2（`r2.electerm.org`）、gh-proxy（`mirror.electerm.org`）、SourceForge 和 AtomGit（国内）。安装器默认并行探测所有镜像（各发一个小的 range 请求），从最快且可用的镜像下载，若下载失败则自动切换到下一个。
+二进制包会发布到多个镜像 —— GitHub、R2（`r2.electerm.org`）、gh-proxy（`mirror.electerm.org`）和 AtomGit（国内）。安装器默认并行探测所有镜像（各发一个小的 range 请求），从最快且可用的镜像下载，若下载失败、长时间卡住、或下到的文件不是发布的 release 资产，则自动切换到下一个。
+
+每次下载都会校验 SHA-256：期望值取自 electerm.org 为该资产发布的校验和文件
+（`https://electerm.org/sha256/<资产名>.checksum`，与 electerm 更新器使用的
+`sha256sum` 格式一致）。校验和在探测任何镜像之前只取一次，且始终通过 https 从
+electerm.org 获取，绝不从提供文件的那个镜像获取——因此没有任何镜像能同时提供被篡改的
+包和用来判定它的校验和。校验不通过的文件会被删除并换下一个镜像；如果连校验和都取不到，
+则一个字节都不下载。大小和 gzip 头会先查，作为低成本的快速排除，明显的错误页不必先哈希
+150 MB 才被拒。
+
+如果某个镜像最终用明文 http 返回内容、或跳转到明文 http，安装器会拒绝并换源（https 起步的下载绝不会在明文链路里完成）。SourceForge 需要显式开启
+（`ELECTERM_MIRROR=sourceforge`）：它自己的跳转链就会降级到 http，所以 `auto` 永远不会选它。
+即使走它，包同样要过 SHA-256 校验——这正是明文 http 内容可以被接受的前提。
+
+文件大小会与发布信息比对：大小不符的镜像直接跳过；如果只有一个镜像应答且大小不符，则把它排到最后再试，由下载后的校验裁决。如果所有应答的镜像都认为大小是另一个值且彼此一致，则判定发布信息过期——继续安装但按镜像一致的大小校验（并打印警告），而字节是否为真正的 release 仍由发布的 SHA-256 裁决；如果这些镜像之间也互相矛盾，则弃用它们，回到发布信息所描述的 GitHub 源。
 
 可用环境变量调整：
 
 | 变量 | 作用 |
 | --- | --- |
-| `ELECTERM_MIRROR` | `auto`（默认：探测并选最快）、`off`（仅 GitHub），或强制指定：`github`、`r2`、`gh-proxy`、`sourceforge`、`atomgit` |
-| `ELECTERM_MIRROR_SAMPLE_KB` | 每个镜像的探测采样大小（KB，默认 512） |
-| `ELECTERM_MIRROR_TIMEOUT` | 单个镜像探测超时（毫秒，默认 8000） |
-| `GITHUB_PROXY` | 显式 GitHub 代理：优先使用代理后的 GitHub 地址并跳过探测。只有 `github.com` 的 URL 会走代理。 |
+| `ELECTERM_MIRROR` | `auto`（默认：探测全部、选最快、失败自动切换）、`off`（仅 GitHub，仍遵循 `GITHUB_PROXY`），或锁定单一镜像：`github`、`r2`、`gh-proxy`、`sourceforge`（明文 http）、`atomgit`（锁定后不回退）。写错值会直接报错，不会静默退回 `auto`。 |
+| `ELECTERM_MIRROR_SAMPLE_KB` | 每个镜像的探测采样大小（KB，默认 512，上限为资产大小 / 8192 KB） |
+| `ELECTERM_MIRROR_TIMEOUT` | 单个镜像探测超时（毫秒，默认 8000，上限 60000） |
+| `ELECTERM_DOWNLOAD_MIN_BPS` | 绝对卡死下限：宽限期过后连续两个 30 秒窗口的平均速率都低于该字节/秒即判定卡死并换源（默认 512；`0` 关闭速率下限，完全收不到数据的看门狗仍然生效）。另外，实际速率掉到探测实测速率的十分之一以下（上限 64 KB/s）也会放弃该镜像，用于识别"探测时很快、随后被限流"。 |
+| `ELECTERM_DOWNLOAD_MAX_HOURS` | 按当前速率算完整下载要超过该小时数就放弃换源（默认 3；`0` 关闭）。这条负责兜住没被探测过的锁定镜像、以及不报大小的响应，且与 `ELECTERM_DOWNLOAD_MIN_BPS` 相互独立。 |
+| `ELECTERM_DOWNLOAD_HEADERS_MS` | 镜像多久不返回响应头就放弃换源（毫秒，默认 30000；只有极慢链路才需要调大） |
+| `GITHUB_PROXY` | 显式 GitHub 代理：优先使用代理后的 GitHub 地址并跳过探测（显式设置 `ELECTERM_MIRROR=auto` 时仍会探测），其余镜像仍作为失败回退（除非锁定了单一镜像；`ELECTERM_MIRROR=github` 锁定 GitHub，仍走该代理）。只有 `github.com` 的 URL 会走代理。 |
 
 ```bash
 # 强制指定镜像

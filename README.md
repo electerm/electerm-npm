@@ -39,21 +39,51 @@ node "$(npm root -g)/electerm/npm/install.js"
 ### Download mirrors (fastest selected automatically)
 
 The binary is published to several mirrors — GitHub, R2 (`r2.electerm.org`),
-gh-proxy (`mirror.electerm.org`), SourceForge and AtomGit (CN). By default the
-installer probes them all in parallel with a small ranged request, downloads
-from the fastest reachable one, and falls back to the next if a download fails.
+gh-proxy (`mirror.electerm.org`) and AtomGit (CN). By default the installer probes
+them all in parallel with a small ranged request, downloads from the fastest
+reachable one, and falls back to the next if a download fails, stalls, or the file
+it delivers is not the published release asset.
+
+Every download is verified against the SHA-256 electerm.org publishes for that
+exact asset (`https://electerm.org/sha256/<asset-name>.checksum`, the same
+`sha256sum` format the electerm updater uses). The digest is fetched once, before
+any mirror is probed, and always from electerm.org over https — never from the
+mirror serving the bytes, so no mirror can supply both a tampered archive and the
+checksum it is judged against. A file that fails verification is deleted and the
+next mirror is tried; if the checksum cannot be fetched at all, nothing is
+downloaded. Size and the gzip header are checked first as cheap early exits, so an
+obvious error page is rejected without hashing 150 MB.
+
+A mirror that unexpectedly serves the body — or redirects — over plain http is
+refused, so an https start never finishes in clear text. SourceForge
+is available but opt-in (`ELECTERM_MIRROR=sourceforge`): it downgrades to http
+inside its own redirect chain, so `auto` never picks it. Even there the archive is
+SHA-256 verified, which is what makes a plain-http body acceptable.
+
+Mirrors are checked against the size in the published release info. A mirror that
+reports a different size is skipped, unless it is the only one that answered: then
+it is tried last instead, and the download verification decides. If every mirror
+that answers agrees on a size that differs from the release info, the release info
+is treated as stale: the install continues against the size the mirrors agree on
+(with a warning) instead of failing, and the published SHA-256 still decides
+whether the bytes are the real release. If those mirrors contradict each other as
+well, none of them is used and the install falls back to GitHub, the source the
+release info describes.
 
 Tune it with environment variables:
 
 | Variable | Effect |
 | --- | --- |
-| `ELECTERM_MIRROR` | `auto` (default: probe & pick fastest), `off` (GitHub only), or force one: `github`, `r2`, `gh-proxy`, `sourceforge`, `atomgit` |
-| `ELECTERM_MIRROR_SAMPLE_KB` | probe sample size per mirror in KB (default 512) |
-| `ELECTERM_MIRROR_TIMEOUT` | per-mirror probe timeout in ms (default 8000) |
-| `GITHUB_PROXY` | explicit GitHub proxy: forces the proxied GitHub URL first and skips probing. Only `github.com` URLs are proxied. |
+| `ELECTERM_MIRROR` | `auto` (default: probe all, pick fastest, fall back), `off` (GitHub only, still honours `GITHUB_PROXY`), or pin one mirror exactly: `github`, `r2`, `gh-proxy`, `sourceforge` (plain http), `atomgit` (no fallback). An unknown value is an error, not a silent fallback to `auto`. |
+| `ELECTERM_MIRROR_SAMPLE_KB` | probe sample size per mirror in KB (default 512, capped at the asset size and 8192 KB) |
+| `ELECTERM_MIRROR_TIMEOUT` | per-mirror probe timeout in ms (default 8000, capped at 60000) |
+| `ELECTERM_DOWNLOAD_MIN_BPS` | absolute stall floor: abort a mirror whose rate stays below this many bytes/s for two 30s windows in a row after a grace period (default 512; `0` disables the rate floor, the "no data at all" watchdog still applies). Separately, a mirror is abandoned when it drops below a tenth of the speed the probe measured for it (capped at 64 KB/s) — which catches a mirror that throttles right after the probe. |
+| `ELECTERM_DOWNLOAD_MAX_HOURS` | abandon a transfer that would need more than this many hours at the rate observed so far (default 3; `0` disables). This is what catches a mirror that is never probed (a pinned one) or one that announces no size, and it applies independently of `ELECTERM_DOWNLOAD_MIN_BPS`. |
+| `ELECTERM_DOWNLOAD_HEADERS_MS` | how long a mirror may take to send response headers before it is abandoned (default 30000; raise it only on a very slow link) |
+| `GITHUB_PROXY` | explicit GitHub proxy: tries the proxied GitHub URL first and skips probing (an explicit `ELECTERM_MIRROR=auto` still probes); mirrors stay as fallback unless a mirror is pinned (`ELECTERM_MIRROR=github` pins GitHub and still uses the proxy). Only `github.com` URLs are proxied. |
 
 ```bash
-# force a specific mirror
+# pin one mirror (no fallback to other hosts)
 ELECTERM_MIRROR=atomgit npm i -g electerm
 
 # skip the speed-check, download straight from GitHub

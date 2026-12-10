@@ -5,7 +5,7 @@
   "bin": "npm/electerm",
   "scripts": {
     "postinstall": "node npm/install.js",
-    "test": "node --test test/npm-install-target.spec.js test/mirrors.spec.js",
+    "test": "node --test test/npm-install-target.spec.js test/mirrors.spec.js test/utils-download.spec.js",
     "test-network": "node test/npm-install2.spec.js",
     "mirror-check": "node npm/mirrors.js",
     "lint": "./node_modules/.bin/standard --verbose",

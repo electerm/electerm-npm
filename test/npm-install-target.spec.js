@@ -199,12 +199,13 @@ describe('getDownloadTarget: darwin', () => {
   }
 })
 
-// Coverage guarantee: every installable desktop asset published in a release
-// (Linux/Windows .tar.gz, macOS .dmg — not deb/rpm/AppImage/snap/appx/installer
-// .exe/blockmap/loose/portable/APK) must be reachable by exactly one target the
-// resolver can produce, and no target may point at an asset that is not
-// published. This is the inverse of the per-target checks above: it catches a
-// newly published arch that the resolver silently fails to cover.
+// Coverage guard against the recorded asset list in this file (a snapshot of a
+// real release): every installable desktop asset in that list must be reachable
+// by exactly one target the resolver can produce, and no target may point at an
+// asset that is not in the list. It catches a resolver change that loses an arch
+// or starts pointing at a name that was never published — it cannot invent an
+// asset that is missing from the snapshot, so a newly published arch needs the
+// `releaseFiles` list refreshed first.
 describe('coverage: all installable desktop assets are covered', () => {
   const installable = releaseFiles.filter(n =>
     !n.includes('android') &&
