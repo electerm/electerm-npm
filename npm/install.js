@@ -299,22 +299,27 @@ async function runLinux (folderName, filePattern) {
   rm('-rf', tmpDir)
   fs.mkdirSync(tmpDir, { recursive: true })
 
-  const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
+  try {
+    const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
 
-  // Extract to tmpDir (keeps top-level folder name)
-  await extractTarGz(filepath, tmpDir)
+    // Extract to tmpDir (keeps top-level folder name)
+    await extractTarGz(filepath, tmpDir)
 
-  // Find the extracted folder (should be the only directory)
-  const entries = fs.readdirSync(tmpDir)
-  const extractedFolder = entries.find(e => fs.statSync(join(tmpDir, e)).isDirectory())
+    // Find the extracted folder (should be the only directory)
+    const entries = fs.readdirSync(tmpDir)
+    const extractedFolder = entries.find(e => fs.statSync(join(tmpDir, e)).isDirectory())
 
-  if (!extractedFolder) {
-    throw new Error('No folder found in extracted archive')
+    if (!extractedFolder) {
+      throw new Error('No folder found in extracted archive')
+    }
+
+    // Move to extractDir
+    console.log(`  Installing to: ${extractDir}`)
+    mv(join(tmpDir, extractedFolder), extractDir)
+  } finally {
+    // a failed download must not leave a 100+ MB partial file in the package dir
+    rm('-rf', tmpDir)
   }
-
-  // Move to extractDir
-  console.log(`  Installing to: ${extractDir}`)
-  mv(join(tmpDir, extractedFolder), extractDir)
 
   // Fix chrome-sandbox permissions on Linux (Electron requires specific permissions)
   // Note: setting the setuid bit requires root ownership, which npm install cannot provide.
@@ -360,12 +365,15 @@ async function runWin (archName) {
   rm('-rf', tmpDir)
   fs.mkdirSync(tmpDir, { recursive: true })
 
-  const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
+  try {
+    const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
 
-  console.log(`  Installing to: ${extractDir}`)
-  await extractTarGz(filepath, extractDir, 1)
-
-  rm('-rf', tmpDir)
+    console.log(`  Installing to: ${extractDir}`)
+    await extractTarGz(filepath, extractDir, 1)
+  } finally {
+    // a failed download must not leave a 100+ MB partial file in the package dir
+    rm('-rf', tmpDir)
+  }
 
   const exePath = getElectermExePath()
   if (!fs.existsSync(exePath)) {
@@ -397,12 +405,15 @@ async function runWin7 () {
   rm('-rf', tmpDir)
   fs.mkdirSync(tmpDir, { recursive: true })
 
-  const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
+  try {
+    const { filepath } = await downloadFromMirrors(releaseInfo, tmpDir)
 
-  console.log(`  Installing to: ${extractDir}`)
-  await extractTarGz(filepath, extractDir, 1)
-
-  rm('-rf', tmpDir)
+    console.log(`  Installing to: ${extractDir}`)
+    await extractTarGz(filepath, extractDir, 1)
+  } finally {
+    // a failed download must not leave a 100+ MB partial file in the package dir
+    rm('-rf', tmpDir)
+  }
 
   const exePath = getElectermExePath()
   if (!fs.existsSync(exePath)) {
@@ -508,10 +519,10 @@ async function runMac (archName) {
     throw new Error(`No release found for Mac ${archName}`)
   }
 
-  const safeName = sanitizeFilename(releaseInfo.name)
-  await downloadFromMirrors(releaseInfo, packageRoot)
-
-  const dmgPath = join(packageRoot, safeName)
+  // The filename comes from the downloader (which validates the URL basename and
+  // refuses anything that could escape the destination dir), not from the asset
+  // name: a mirror is not required to keep the same URL basename.
+  const { filepath: dmgPath } = await downloadFromMirrors(releaseInfo, packageRoot)
   showFinalMessage()
 
   // Install from DMG automatically
@@ -545,10 +556,10 @@ async function runMac10 () {
     throw new Error('No release found for macOS 10.x')
   }
 
-  const safeName = sanitizeFilename(releaseInfo.name)
-  await downloadFromMirrors(releaseInfo, packageRoot)
-
-  const dmgPath = join(packageRoot, safeName)
+  // The filename comes from the downloader (which validates the URL basename and
+  // refuses anything that could escape the destination dir), not from the asset
+  // name: a mirror is not required to keep the same URL basename.
+  const { filepath: dmgPath } = await downloadFromMirrors(releaseInfo, packageRoot)
   showFinalMessage()
 
   // Install from DMG automatically

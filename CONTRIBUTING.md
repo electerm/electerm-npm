@@ -11,10 +11,11 @@ it. The application source lives in
 | --- | --- |
 | `npm/electerm` | CLI entry point (`bin`), finds and launches the installed binary |
 | `npm/install.js` | `postinstall`: resolves the release asset for the platform/arch and extracts it |
-| `npm/mirrors.js` | mirror URL builders, ranged-GET speed probe, fastest-first selection + download fallback; also a `node npm/mirrors.js` CLI |
-| `npm/utils.js` | HTTP download / tar extraction helpers, GitHub proxy support |
+| `npm/mirrors.js` | mirror URL builders, ranged-GET speed probe, fastest-first selection + SHA-256 verification + download fallback; also a `node npm/mirrors.js` CLI |
+| `npm/utils.js` | HTTP download / file hashing / tar extraction helpers, GitHub proxy support |
 | `test/npm-install-target.spec.js` | arch → release asset resolution table + full desktop-asset coverage guard |
-| `test/mirrors.spec.js` | mirror URL / ranking / selection / fallback tests (offline; one opt-in network test) |
+| `test/mirrors.spec.js` | mirror URL / probe (local server) / ranking / selection / checksum / verification / fallback tests (offline; two opt-in network tests) |
+| `test/utils-download.spec.js` | offline HTTP download tests: early disconnect, short body, redirects, redirect loops (a broken transfer must reject, never hang), plus file hashing |
 | `test/npm-install2.spec.js` | installer, launcher and download helper tests (hits the network) |
 
 `packageRoot` is one level above `npm/`, both here and in the published tarball,
@@ -36,8 +37,38 @@ npm run mirror-check     # probe the real mirrors and print the fastest-first ra
 npm run pack-check       # inspect the tarball npm would publish
 ```
 
-The mirror speed-check is covered offline by injecting the probe and downloader;
-set `ELECTERM_TEST_NETWORK=1` to also run the one live-mirror probe test.
+The mirror speed-check is covered offline by injecting the probe, the downloader
+and the checksum fetch; set `ELECTERM_TEST_NETWORK=1` to also run the two live
+smoke tests: the real probe + ranking against the published mirrors (which host
+wins depends on the machine), and a real checksum fetch for a published asset.
+
+### Where the checksums come from
+
+The expected digest belongs to the mirror serving the bytes, the same split the
+electerm updater ([electerm/electerm-updater](https://github.com/electerm/electerm-updater),
+`src/release.js`) uses; keep the formats and the strictness in sync with it.
+
+- **GitHub / R2 / gh-proxy / SourceForge** —
+  `https://electerm.org/sha256/<asset-name>.checksum`, one `sha256sum`-format line
+  (`<64 hex>  <asset-name>`). electerm.org's `bin/fetch-release-info.js` writes those
+  files from the GitHub release assets' `digest` field in the same run that writes
+  `data/electerm-github-release.json`, and fails the build if an asset of the current
+  release has no digest — so an asset listed in the release info always has its
+  checksum published next to it.
+- **AtomGit** —
+  `https://atomgit.com/electerm/electerm/releases/download/<tag>/checksum.json`, a
+  JSON map of asset name to hex digest. electerm's `sync-atomgit-release.yml` hashes
+  the assets it uploads and publishes the manifest alongside them (assets over 1 MiB,
+  which covers every desktop archive).
+
+`fetchChecksum(asset, { mirror })` picks the source; `downloadFromMirrors` reads each
+source at most once and only for the mirrors that depend on it, so an unreachable
+electerm.org rules out the sidecar mirrors but not AtomGit, and vice versa.
+
+The tests use `node:test`, so they need Node 18+ to run. The installer's own code
+avoids Node 18-only syntax, but its `tar@7` dependency declares `engines: >=18`, so
+installing this package effectively needs Node 18+ as well (the `engines` field still
+says `>=16`, which is inherited and unverified).
 
 ## Publishing
 
